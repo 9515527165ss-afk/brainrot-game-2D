@@ -1,0 +1,290 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Steal a Brainrot</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            background: #1a1a2e; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            height: 100vh;
+            overflow: hidden;
+            font-family: Arial;
+            touch-action: none;
+        }
+        #gameContainer {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            max-width: 600px;
+            max-height: 900px;
+        }
+        canvas { 
+            display: block; 
+            background: #2d5a27;
+            width: 100%;
+            height: 100%;
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 16px;
+            pointer-events: none;
+        }
+        #mobileControls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 5px;
+        }
+        .ctrl-btn {
+            width: 60px;
+            height: 60px;
+            background: rgba(255,255,255,0.3);
+            border: 2px solid white;
+            border-radius: 10px;
+            color: white;
+            font-size: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .menu-btn {
+            position: absolute;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            border: 2px solid white;
+            border-radius: 10px;
+            padding: 10px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="game"></canvas>
+        <div id="ui">
+            <div>💰 Монеты: <span id="money">0</span></div>
+            <div>📦 Украдено: <span id="stolen">0</span></div>
+            <div>🌟 Перерождение: <span id="rebirth">0</span></div>
+        </div>
+        <button class="menu-btn" style="top:10px;right:10px;" onclick="openShop()">🛒</button>
+        <button class="menu-btn" style="top:60px;right:10px;" onclick="openRebirth()">🌟</button>
+        <div id="mobileControls">
+            <div class="ctrl-btn" onmousedown="keys['w']=true" onmouseup="keys['w']=false" ontouchstart="keys['w']=true" ontouchend="keys['w']=false">▲</div>
+            <div class="ctrl-btn" onmousedown="keys['a']=true" onmouseup="keys['a']=false" ontouchstart="keys['a']=true" ontouchend="keys['a']=false">◄</div>
+            <div class="ctrl-btn" onmousedown="keys['s']=true" onmouseup="keys['s']=false" ontouchstart="keys['s']=true" ontouchend="keys['s']=false">▼</div>
+            <div class="ctrl-btn" onmousedown="keys['d']=true" onmouseup="keys['d']=false" ontouchstart="keys['d']=true" ontouchend="keys['d']=false">►</div>
+        </div>
+    </div>
+
+    <!-- Окно магазина -->
+    <div id="shopWindow" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(20,20,40,0.95); padding:20px; border-radius:15px; color:white; z-index:10; text-align:center;">
+        <h3>🛒 МАГАЗИН</h3>
+        <p id="shopMoney"></p>
+        <button onclick="buy('speed')" id="btnSpeed" style="display:block;width:100%;margin:5px 0;padding:10px;background:#333;color:white;border:1px solid white;border-radius:5px;"></button>
+        <button onclick="buy('range')" id="btnRange" style="display:block;width:100%;margin:5px 0;padding:10px;background:#333;color:white;border:1px solid white;border-radius:5px;"></button>
+        <button onclick="buy('luck')" id="btnLuck" style="display:block;width:100%;margin:5px 0;padding:10px;background:#333;color:white;border:1px solid white;border-radius:5px;"></button>
+        <button onclick="closeShop()" style="margin-top:10px;padding:8px 20px;background:#933;color:white;border:none;border-radius:5px;">Закрыть</button>
+    </div>
+
+    <!-- Окно перерождения -->
+    <div id="rebirthWindow" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(20,20,40,0.95); padding:20px; border-radius:15px; color:white; z-index:10; text-align:center;">
+        <h3>🌟 ПЕРЕРОЖДЕНИЕ</h3>
+        <p id="rebirthInfo"></p>
+        <button onclick="doRebirth()" style="padding:10px 20px;background:#c90;color:white;border:none;border-radius:5px;">Переродиться</button>
+        <button onclick="closeRebirth()" style="margin-top:10px;padding:8px 20px;background:#933;color:white;border:none;border-radius:5px;">Закрыть</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('game');
+        const ctx = canvas.getContext('2d');
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+        // Игрок
+        let player = { x: canvas.width/2, y: canvas.height/2, size: 25, speed: 4 };
+        let money = 0;
+        let stolen = 0;
+        let rebirthLevel = 0;
+        let rebirthBonus = 1.0;
+
+        // Улучшения
+        let upgrades = { speed: 0, range: 0, luck: 0 };
+        let upgradeCost = { speed: 100, range: 150, luck: 200 };
+        let upgradeMax = { speed: 5, range: 3, luck: 5 };
+
+        // Brainrots
+        let brainrots = [];
+        const names = ['Ромасик','Рита','Изюм','Богдан','Жакет','Окак','67','Серый'];
+        const rarities = [2,5,8,12,15,18,20,20];
+        const colors = ['#0066ff','#ff6600','#00cc00','#ff00ff','#800080','#00cccc','#ffc800','#ff0000'];
+
+        function spawnBrot() {
+            let i = Math.floor(Math.random() * names.length);
+            // Удача
+            let w = rarities[i] - upgrades.luck * 3;
+            if (Math.random() > w / 20) i = Math.floor(Math.random() * names.length);
+            
+            return {
+                x: Math.random() * (canvas.width - 100) + 50,
+                y: Math.random() * (canvas.height - 100) + 50,
+                name: names[i],
+                color: colors[i],
+                size: 25 - i * 1.5,
+                rarity: rarities[i]
+            };
+        }
+
+        for (let i = 0; i < 10; i++) brainrots.push(spawnBrot());
+
+        // Управление
+        let keys = {};
+        document.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+        document.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+        // Кнопки магазина/перерождения
+        document.addEventListener('keydown', e => {
+            if (e.key.toLowerCase() === 'e') openShop();
+            if (e.key.toLowerCase() === 'r') openRebirth();
+        });
+
+        function update() {
+            let spd = player.speed + upgrades.speed * 1.5;
+            if (keys['w'] || keys['arrowup']) player.y -= spd;
+            if (keys['s'] || keys['arrowdown']) player.y += spd;
+            if (keys['a'] || keys['arrowleft']) player.x -= spd;
+            if (keys['d'] || keys['arrowright']) player.x += spd;
+
+            player.x = Math.max(20, Math.min(canvas.width - 20, player.x));
+            player.y = Math.max(20, Math.min(canvas.height - 20, player.y));
+
+            let range = 35 + upgrades.range * 15;
+            for (let i = brainrots.length - 1; i >= 0; i--) {
+                let b = brainrots[i];
+                let dx = player.x - b.x;
+                let dy = player.y - b.y;
+                if (Math.sqrt(dx*dx + dy*dy) < range) {
+                    money += Math.floor((100 - b.rarity) * 2 * rebirthBonus);
+                    stolen++;
+                    brainrots.splice(i, 1);
+                    brainrots.push(spawnBrot());
+                    updateUI();
+                }
+            }
+
+            draw();
+            requestAnimationFrame(update);
+        }
+
+        function draw() {
+            ctx.fillStyle = '#2d5a27';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Brainrots
+            brainrots.forEach(b => {
+                ctx.fillStyle = b.color;
+                ctx.fillRect(b.x - b.size/2, b.y - b.size/2, b.size, b.size);
+                ctx.fillStyle = 'white';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(b.name, b.x, b.y - b.size/2 - 5);
+            });
+
+            // Игрок
+            ctx.fillStyle = '#4488ff';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, player.size/2, 0, Math.PI*2);
+            ctx.fill();
+            ctx.strokeStyle = 'white';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        function updateUI() {
+            document.getElementById('money').textContent = money;
+            document.getElementById('stolen').textContent = stolen;
+            document.getElementById('rebirth').textContent = rebirthLevel;
+        }
+
+        function openShop() {
+            document.getElementById('shopWindow').style.display = 'block';
+            document.getElementById('shopMoney').textContent = '💰 ' + money + ' монет';
+            updateShopButtons();
+        }
+
+        function closeShop() {
+            document.getElementById('shopWindow').style.display = 'none';
+        }
+
+        function updateShopButtons() {
+            let s = upgrades.speed < upgradeMax.speed ? `⚡ Скорость (${upgrades.speed}/${upgradeMax.speed}) - ${upgradeCost.speed}` : '⚡ Скорость MAX';
+            let r = upgrades.range < upgradeMax.range ? `🎯 Дальность (${upgrades.range}/${upgradeMax.range}) - ${upgradeCost.range}` : '🎯 Дальность MAX';
+            let l = upgrades.luck < upgradeMax.luck ? `🍀 Удача (${upgrades.luck}/${upgradeMax.luck}) - ${upgradeCost.luck}` : '🍀 Удача MAX';
+            document.getElementById('btnSpeed').textContent = s;
+            document.getElementById('btnRange').textContent = r;
+            document.getElementById('btnLuck').textContent = l;
+        }
+
+        function buy(type) {
+            if (money >= upgradeCost[type] && upgrades[type] < upgradeMax[type]) {
+                money -= upgradeCost[type];
+                upgrades[type]++;
+                upgradeCost[type] = Math.floor(upgradeCost[type] * 1.5);
+                updateUI();
+                updateShopButtons();
+                document.getElementById('shopMoney').textContent = '💰 ' + money + ' монет';
+            }
+        }
+
+        function openRebirth() {
+            let cost = 500 * (rebirthLevel + 1);
+            document.getElementById('rebirthWindow').style.display = 'block';
+            document.getElementById('rebirthInfo').innerHTML = 
+                `Уровень: ${rebirthLevel} → ${rebirthLevel + 1}<br>` +
+                `Бонус: x${rebirthBonus.toFixed(1)} → x${(rebirthBonus + 0.5).toFixed(1)}<br>` +
+                `Стоимость: ${cost} монет<br>⚠ Улучшения сбросятся!`;
+        }
+
+        function closeRebirth() {
+            document.getElementById('rebirthWindow').style.display = 'none';
+        }
+
+        function doRebirth() {
+            let cost = 500 * (rebirthLevel + 1);
+            if (money >= cost) {
+                money = 0;
+                stolen = 0;
+                rebirthLevel++;
+                rebirthBonus = 1.0 + rebirthLevel * 0.5;
+                upgrades.speed = 0;
+                upgrades.range = 0;
+                upgrades.luck = 0;
+                upgradeCost.speed = 100;
+                upgradeCost.range = 150;
+                upgradeCost.luck = 200;
+                updateUI();
+                closeRebirth();
+            }
+        }
+
+        update();
+    </script>
+</body>
+</html>
